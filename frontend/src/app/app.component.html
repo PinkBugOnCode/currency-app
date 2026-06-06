@@ -1,0 +1,147 @@
+<mat-toolbar color="primary" class="toolbar">
+  <mat-icon>currency_exchange</mat-icon>
+  <span class="title">Kursy Walut NBP</span>
+  <span class="spacer"></span>
+  <span class="subtitle">Narodowy Bank Polski</span>
+</mat-toolbar>
+
+<div class="container">
+
+  <!-- Karta filtrów -->
+  <mat-card class="filter-card">
+    <mat-card-header>
+      <mat-card-title>
+        <mat-icon>filter_list</mat-icon> Filtry i pobieranie danych
+      </mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      <form [formGroup]="filterForm" class="filter-form">
+
+        <mat-form-field appearance="outline">
+          <mat-label>Waluta</mat-label>
+          <mat-select formControlName="currency">
+            <mat-option value="">Wszystkie</mat-option>
+            <mat-option *ngFor="let c of currencies" [value]="c.currency">
+              {{ c.currency }} – {{ c.currency_name }}
+            </mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Data od</mat-label>
+          <input matInput [matDatepicker]="pickerStart" formControlName="startDate">
+          <mat-datepicker-toggle matIconSuffix [for]="pickerStart"></mat-datepicker-toggle>
+          <mat-datepicker #pickerStart></mat-datepicker>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Data do</mat-label>
+          <input matInput [matDatepicker]="pickerEnd" formControlName="endDate">
+          <mat-datepicker-toggle matIconSuffix [for]="pickerEnd"></mat-datepicker-toggle>
+          <mat-datepicker #pickerEnd></mat-datepicker>
+        </mat-form-field>
+
+        <div class="filter-actions">
+          <button mat-raised-button color="primary" (click)="loadRates()" [disabled]="isLoading">
+            <mat-icon>search</mat-icon> Szukaj
+          </button>
+
+          <button mat-raised-button color="accent" (click)="fetchFromNBP()" [disabled]="isFetching"
+            matTooltip="Pobierz dane z API NBP i zapisz do bazy">
+            <mat-spinner *ngIf="isFetching" diameter="20"></mat-spinner>
+            <mat-icon *ngIf="!isFetching">download</mat-icon>
+            {{ isFetching ? 'Pobieranie...' : 'Pobierz z NBP' }}
+          </button>
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+
+  <!-- Toggle grupowania -->
+  <div class="group-toggle-row">
+    <span class="group-label">Grupuj według:</span>
+    <mat-button-toggle-group [value]="groupBy" (change)="onGroupByChange($event.value)">
+      <mat-button-toggle value="day">
+        <mat-icon>today</mat-icon> Dzień
+      </mat-button-toggle>
+      <mat-button-toggle value="month">
+        <mat-icon>calendar_month</mat-icon> Miesiąc
+      </mat-button-toggle>
+      <mat-button-toggle value="quarter">
+        <mat-icon>date_range</mat-icon> Kwartał
+      </mat-button-toggle>
+      <mat-button-toggle value="year">
+        <mat-icon>calendar_today</mat-icon> Rok
+      </mat-button-toggle>
+    </mat-button-toggle-group>
+
+    <mat-chip class="count-chip">
+      {{ rates.length }} rekordów
+    </mat-chip>
+  </div>
+
+  <!-- Spinner główny -->
+  <div *ngIf="isLoading" class="spinner-container">
+    <mat-spinner></mat-spinner>
+    <p>Ładowanie kursów walut…</p>
+  </div>
+
+  <!-- Brak danych -->
+  <mat-card *ngIf="!isLoading && rates.length === 0" class="empty-card">
+    <mat-card-content>
+      <mat-icon>info</mat-icon>
+      <p>Brak danych. Kliknij <strong>Pobierz z NBP</strong>, aby pobrać kursy walut.</p>
+    </mat-card-content>
+  </mat-card>
+
+  <!-- Grupy danych -->
+  <mat-accordion *ngIf="!isLoading && groupedRates.length > 0" multi>
+    <mat-expansion-panel *ngFor="let group of groupedRates" [expanded]="groupedRates.length === 1">
+      <mat-expansion-panel-header>
+        <mat-panel-title class="group-title">
+          <mat-icon>{{ groupBy === 'day' ? 'today' : groupBy === 'month' ? 'calendar_month' : groupBy === 'quarter' ? 'date_range' : 'calendar_today' }}</mat-icon>
+          {{ group.label }}
+        </mat-panel-title>
+        <mat-panel-description>
+          {{ group.rates.length }} kurs{{ group.rates.length === 1 ? '' : 'ów' }}
+          <span *ngIf="groupBy !== 'day'" class="avg-rate">
+            &nbsp;· śr. {{ group.avgRate | number:'1.4-4' }} PLN
+          </span>
+        </mat-panel-description>
+      </mat-expansion-panel-header>
+
+      <table mat-table [dataSource]="group.rates" class="rates-table">
+
+        <ng-container matColumnDef="currency">
+          <th mat-header-cell *matHeaderCellDef>Symbol</th>
+          <td mat-cell *matCellDef="let row">
+            <strong class="currency-code">{{ row.currency }}</strong>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="currency_name">
+          <th mat-header-cell *matHeaderCellDef>Waluta</th>
+          <td mat-cell *matCellDef="let row">{{ row.currency_name }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="rate">
+          <th mat-header-cell *matHeaderCellDef>Kurs (PLN)</th>
+          <td mat-cell *matCellDef="let row">
+            <span [class]="'rate-badge rate-' + getRateColor(row.rate)">
+              {{ row.rate | number:'1.4-4' }}
+            </span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="date">
+          <th mat-header-cell *matHeaderCellDef>Data</th>
+          <td mat-cell *matCellDef="let row">{{ row.date }}</td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+        <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+      </table>
+    </mat-expansion-panel>
+  </mat-accordion>
+
+</div>
